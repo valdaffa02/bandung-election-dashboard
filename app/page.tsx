@@ -1,65 +1,165 @@
-import Image from "next/image";
+"use client";
+
+import { useState } from 'react';
+import Map, { Source, Layer, Popup } from 'react-map-gl/maplibre'; // Added Popup!
+import type { FillLayerSpecification, LineLayerSpecification, MapLayerMouseEvent } from 'maplibre-gl'; // Added MouseEvent Type!
+import 'maplibre-gl/dist/maplibre-gl.css';
+
+// 1. BASE LAYER (Static Blue)
+const dataLayerStyle: FillLayerSpecification = {
+  id: 'district-data',
+  type: 'fill',
+  source: 'election-data',
+  paint: {
+    'fill-color': '#3b82f6', 
+    'fill-opacity': 0.2      
+  }
+};
+
+// 2. HIGHLIGHT LAYER (Bright Yellow)
+// This layer sits on top, but starts completely invisible.
+const highlightLayerStyle: FillLayerSpecification = {
+  id: 'district-highlight',
+  type: 'fill',
+  source: 'election-data',
+  paint: {
+    'fill-color': '#fde047', // A bright yellow highlight
+    'fill-opacity': 0.6      // Much more opaque
+  }
+};
+
+// 3. BORDER LAYER
+const borderLayerStyle: LineLayerSpecification = {
+  id: 'district-borders',
+  type: 'line',
+  source: 'election-data',
+  paint: {
+    'line-color': '#ffffff',
+    'line-width': 1.5
+  }
+};
 
 export default function Home() {
+  const [viewState, setViewState] = useState({
+    longitude: 107.6098,
+    latitude: -6.9175,
+    zoom: 11.5,
+    pitch: 0,
+    bearing: 0
+  });
+
+  // STATE: Tracks which level are currently active
+  const [mapLevel, setMapLevel] = useState<'kecamatan' | 'kelurahan'>('kecamatan');
+
+  // STATE: This remembers what the mouse is touching right now
+  const [hoverInfo, setHoverInfo] = useState<{
+    longitude: number;
+    latitude: number;
+    districtName: string;
+  } | null>(null);
+
+  // DYNAMIC CONFIGURATION based on the current toggle state
+  const isKelurahan = mapLevel === 'kelurahan';
+
+  // Swap source URL based on the toggle
+  const geoJsonUrl = isKelurahan
+  ? "https://raw.githubusercontent.com/tryfatur/geojson-bandung/master/3273-kota-bandung-level-kelurahan.json"
+  : "https://raw.githubusercontent.com/tryfatur/geojson-bandung/master/3273-kota-bandung-level-kecamatan.json";
+
+  // Swap the target property based on the toggle
+  const targetProperty = isKelurahan ? 'nama_kelurahan' : 'nama_kecamatan';
+
+  // FUNCTION: The Raycaster. Fires every time the mouse moves over the map.
+  const onHover = (event: MapLayerMouseEvent) => {
+    const feature = event.features && event.features[0];
+
+    if (feature) {
+      // You can leave this console.log here to debug if the Kelurahan names don't show up!
+      console.log("Hovered Data:", feature.properties);
+
+      setHoverInfo({
+        longitude: event.lngLat.lng,
+        latitude: event.lngLat.lat,
+        // UPDATE: Changed WADMKC to nama_kecamatan
+        districtName: feature.properties?.[targetProperty] || 'Unknown District'
+      });
+    } else {
+      setHoverInfo(null);
+    }
+  };
+
+  // DYNAMIC FILTER: Matches against the current target property
+  const filter = ['==', 'targetProperty', hoverInfo ? hoverInfo.districtName : ''] as any;
+
   return (
-    <div className="flex flex-col flex-1 items-center justify-center bg-zinc-50 font-sans dark:bg-black">
-      <main className="flex flex-1 w-full max-w-3xl flex-col items-center justify-between py-32 px-16 bg-white dark:bg-black sm:items-start">
-        <Image
-          className="dark:invert"
-          src="/next.svg"
-          alt="Next.js logo"
-          width={100}
-          height={20}
-          priority
-        />
-        <div className="flex flex-col items-center gap-6 text-center sm:items-start sm:text-left">
-          <h1 className="max-w-xs text-3xl font-semibold leading-10 tracking-tight text-black dark:text-zinc-50">
-            To get started, edit the page.tsx file.
-          </h1>
-          <p className="max-w-md text-lg leading-8 text-zinc-600 dark:text-zinc-400">
-            Looking for a starting point or more instructions? Head over to{" "}
-            <a
-              href="https://vercel.com/templates?framework=next.js&utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
-            >
-              Templates
-            </a>{" "}
-            or the{" "}
-            <a
-              href="https://nextjs.org/learn?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
-            >
-              Learning
-            </a>{" "}
-            center.
-          </p>
-        </div>
-        <div className="flex flex-col gap-4 text-base font-medium sm:flex-row">
-          <a
-            className="flex h-12 w-full items-center justify-center gap-2 rounded-full bg-foreground px-5 text-background transition-colors hover:bg-[#383838] dark:hover:bg-[#ccc] md:w-[158px]"
-            href="https://vercel.com/new?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
+    <main className="flex h-screen w-full flex-col items-center justify-center bg-gray-900">
+      
+      <div className="absolute top-4 left-4 z-10 rounded-xl bg-white p-5 shadow-lg text-black w-80">
+        <h1 className="text-xl font-extrabold mb-1">Bandung Election Data</h1>
+        <p className="text-sm text-gray-500 mb-4">Interactive Granularity</p>
+        
+        {/* NEW UI: The Toggle Buttons */}
+        <div className="flex bg-gray-100 p-1 rounded-lg">
+          <button
+            // If active, give it a white background and shadow. If inactive, make it gray text.
+            className={`flex-1 py-2 text-sm font-bold rounded-md transition-all ${
+              mapLevel === 'kecamatan' ? 'bg-white shadow text-blue-600' : 'text-gray-500 hover:text-black'
+            }`}
+            onClick={() => {
+              setMapLevel('kecamatan');
+              setHoverInfo(null); // Clear highlight when switching
+            }}
           >
-            <Image
-              className="dark:invert"
-              src="/vercel.svg"
-              alt="Vercel logomark"
-              width={16}
-              height={16}
-            />
-            Deploy Now
-          </a>
-          <a
-            className="flex h-12 w-full items-center justify-center rounded-full border border-solid border-black/[.08] px-5 transition-colors hover:border-transparent hover:bg-black/[.04] dark:border-white/[.145] dark:hover:bg-[#1a1a1a] md:w-[158px]"
-            href="https://nextjs.org/docs?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
+            Kecamatan
+          </button>
+          <button
+            className={`flex-1 py-2 text-sm font-bold rounded-md transition-all ${
+              mapLevel === 'kelurahan' ? 'bg-white shadow text-blue-600' : 'text-gray-500 hover:text-black'
+            }`}
+            onClick={() => {
+              setMapLevel('kelurahan');
+              setHoverInfo(null); // Clear highlight when switching
+            }}
           >
-            Documentation
-          </a>
+            Kelurahan
+          </button>
         </div>
-      </main>
-    </div>
+      </div>
+
+      <Map
+        {...viewState}
+        onMove={evt => setViewState(evt.viewState)}
+        mapStyle="https://basemaps.cartocdn.com/gl/dark-matter-gl-style/style.json"
+        style={{ width: '100%', height: '100%' }}
+        interactiveLayerIds={['district-data']}
+        onMouseMove={onHover}
+        onMouseLeave={() => setHoverInfo(null)}
+      >
+        <Source 
+          id="election-data" 
+          type="geojson" 
+          data={geoJsonUrl} // DYNAMIC URL
+        >
+          <Layer {...dataLayerStyle} />
+          <Layer {...highlightLayerStyle} filter={filter} />
+          <Layer {...borderLayerStyle} />
+        </Source>
+
+        {hoverInfo && (
+          <Popup
+            longitude={hoverInfo.longitude}
+            latitude={hoverInfo.latitude}
+            closeButton={false}
+            closeOnClick={false}
+            anchor="bottom"
+            offset={15}
+            className="text-black font-bold"
+          >
+            {hoverInfo.districtName}
+          </Popup>
+        )}
+      </Map>
+
+    </main>
   );
 }
