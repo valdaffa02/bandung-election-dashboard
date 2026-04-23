@@ -39,3 +39,11 @@ yarn-error.log*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+
+# Ignore raw data files in the ETL pipeline
+data-pipeline/raw_data/
+*.xlsx
+*.csv
+
+# Ignore the Python virtual environment
+data-pipeline/venv/
