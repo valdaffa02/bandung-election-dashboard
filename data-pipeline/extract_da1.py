@@ -427,6 +427,26 @@ def format_to_dataframe(kelurahan, dpt_values, suara_sah_values, suara, pdip_can
     return df
 
 
+def format_excels_to_dataframe(excels_data):
+    all_dfs = []
+    
+    if excels_data:
+        for file in excels_data:
+            worksheet = load_excel_sheet(file)
+            
+            if worksheet:
+                kecamatan, kelurahan, dpt_values, suara_sah_values, suara, pdip_candidates, total_suara_pdip = extract_vote_by_party(worksheet)
+                #print("Suara:\n", suara)
+                
+                # Pass all 6 variables to the formatter
+                df = format_to_dataframe(kelurahan, dpt_values, suara_sah_values, suara, pdip_candidates, total_suara_pdip, kecamatan)
+                all_dfs.append(df)
+    
+    if all_dfs:
+        return pd.concat(all_dfs, ignore_index=True)
+        
+
+
 def normalize_name(name):
     """
     Strips spaces, dashes, and converts to lowercase for bulletproof matching.
@@ -437,37 +457,8 @@ def normalize_name(name):
     return name.lower().replace(" ", "").replace("-", "")
 
 
-def main():
-    print("running..")
-    file_pattern = os.path.join(RAW_DPR_DATA_PATH, '*.xlsx')
-    excel_files = glob.glob(file_pattern)
-    
-    all_dfs = [] 
-    
-    # Loop through the uploaded files directly
-    for file in excel_files:
-        
-        # openpyxl can read the Streamlit uploaded file directly from memory!
-        worksheet = load_excel_sheet(file)
-        
-        if worksheet:
-            # Unpack all 6 variables now
-            kecamatan, kelurahan, dpt_values, suara_sah_values, suara, pdip_candidates, total_suara_pdip = extract_vote_by_party(worksheet)
-            #print("Suara:\n", suara)
-            
-            # Pass all 6 variables to the formatter
-            df = format_to_dataframe(kelurahan, dpt_values, suara_sah_values, suara, pdip_candidates, total_suara_pdip, kecamatan)
-            all_dfs.append(df)
-            
-    # Combine
-    if all_dfs:
-        master_df = pd.concat(all_dfs, ignore_index=True)
-        
-        if DEBUG:
-            print(master_df.head())
-            print(master_df.info())
-            
-        party_aliases = {
+def export_to_geojson(raw_geojson_path, output_path, data_level, dataframe):
+    party_aliases = {
             'Partai Kebangkitan Bangsa': 'PKB',
             'Partai Gerakan Indonesia Raya': 'Gerindra',
             'Partai Demokrasi Indonesia Perjuangan': 'PDIP',
@@ -486,110 +477,97 @@ def main():
             'Partai Keadilan dan Persatuan Indonesia': 'PKPI'
             # (Add any others you want to show up nicely in the UI)
         }
-        
-        party_columns = master_df.columns[4:20]
-        
-        
-        # Kelurahan level
-        # Load kelurahan geojson file
-        with open("geojson/3273-kota-bandung-level-kelurahan.json", "r", encoding="utf-8") as f:
-            geo_data = json.load(f)
-        
-        for feature in geo_data['features']:
-            # Grab the Kelurahan name from the map polygon
-            map_kelurahan = feature['properties']['nama_kelurahan']
-            
-            # Clean the map name
-            clean_map_name = normalize_name(map_kelurahan)
-            # Clean the dataframe column on the fly and compare
-            match = master_df[master_df['KELURAHAN'].apply(normalize_name) == clean_map_name]
-            
-            if not match.empty:
-                row = match.iloc[0]
-                
-                # Calculate Turnout: (Suara Sah / DPT) * 100
-                dpt = int(row['DPT'])
-                suara_sah = int(row['SUARA SAH'])
-                turnout_pct = (suara_sah / dpt * 100) if dpt > 0 else 0
-                
-                # Build the breakdown array for the React Sidebar
-                breakdown = []
-                for col in party_columns:
-                    short_name = party_aliases.get(col, col.replace("Partai ", "")) # Fallback if not in dict
-                    votes = int(row[col])
-                    breakdown.append({"party": short_name, "votes": votes})
-                
-                # Sort from highest votes to lowest
-                breakdown = sorted(breakdown, key=lambda x: x['votes'], reverse=True)
-                
-                # The winner is just the first item in our sorted list!
-                winner = breakdown[0]
-
-                # INJECT INTO GEOJSON
-                feature['properties']['winning_party'] = winner['party']
-                feature['properties']['winning_votes'] = winner['votes']
-                feature['properties']['turnout'] = f"{turnout_pct:.1f}"
-                feature['properties']['party_breakdown'] = json.dumps(breakdown)
-
-        # SAVE TO NEXT.JS PUBLIC FOLDER
-        output_path = "../public/bandung_kelurahan_final.geojson" 
-
-        with open(output_path, 'w', encoding="utf-8") as f:
-            json.dump(geo_data, f)
-        
-        
-        
-        # Kecamatan level
+    
+    party_columns = dataframe.columns[4:20]
+    
+    if data_level == "kecamatan":
         # We only want to sum the numbers, not the string columns like 'KELURAHAN'
         numeric_cols = ['DPT', 'SUARA SAH'] + list(party_columns)
-        
+            
         # Group by Kecamatan and sum everything up
-        kecamatan_df = master_df.groupby('KECAMATAN')[numeric_cols].sum().reset_index()
+        kecamatan_df = dataframe.groupby('KECAMATAN')[numeric_cols].sum().reset_index()
+    
+    with open(raw_geojson_path, "r", encoding="utf-8") as f:
+        geo_data = json.load(f)
+    
         
+    for feature in geo_data['features']:
+        # Grab the Kelurahan name from the map polygon
         
-        with open("geojson/3273-kota-bandung-level-kecamatan.json", "r", encoding="utf-8") as f:
-            geo_data_kec = json.load(f)
+        if data_level == "kelurahan":
+            map = feature['properties']['nama_kelurahan']
+        elif data_level == "kecamatan":
+            map = feature['properties']['nama_kecamatan']
+        else:
+            break
             
+        # Clean the map name
+        clean_map_name = normalize_name(map)
+        # Clean the dataframe column on the fly and compare
         
-        for feature in geo_data_kec['features']:
-            map_kecamatan = feature['properties']['nama_kecamatan']
-            
-            # Clean the map name
-            clean_map_name = normalize_name(map_kecamatan)
-            # Clean the dataframe column on the fly and compare
+        if data_level == "kelurahan":
+            match = dataframe[dataframe['KELURAHAN'].apply(normalize_name) == clean_map_name]
+        elif data_level == "kecamatan":
             match = kecamatan_df[kecamatan_df['KECAMATAN'].apply(normalize_name) == clean_map_name]
             
-            if not match.empty:
-                row = match.iloc[0]
+        if not match.empty:
+            row = match.iloc[0]
                 
-                # Recalculate Turnout for the whole district
-                dpt = int(row['DPT'])
-                suara_sah = int(row['SUARA SAH'])
-                turnout_pct = (suara_sah / dpt * 100) if dpt > 0 else 0
+            # Calculate Turnout: (Suara Sah / DPT) * 100
+            dpt = int(row['DPT'])
+            suara_sah = int(row['SUARA SAH'])
+            turnout_pct = (suara_sah / dpt * 100) if dpt > 0 else 0
                 
-                # Build the breakdown array
-                breakdown = []
-                for col in party_columns:
-                    short_name = party_aliases.get(col, col.replace("Partai ", ""))
-                    votes = int(row[col])
-                    breakdown.append({"party": short_name, "votes": votes})
+            # Build the breakdown array for the React Sidebar
+            breakdown = []
+            for col in party_columns:
+                short_name = party_aliases.get(col, col.replace("Partai ", "")) # Fallback if not in dict
+                votes = int(row[col])
+                breakdown.append({"party": short_name, "votes": votes})
                 
-                # Sort and find winner
-                breakdown = sorted(breakdown, key=lambda x: x['votes'], reverse=True)
-                winner = breakdown[0]
+            # Sort from highest votes to lowest
+            breakdown = sorted(breakdown, key=lambda x: x['votes'], reverse=True)
+                
+            # The winner is just the first item in our sorted list!
+            winner = breakdown[0]
 
-                # Inject into GeoJSON
-                feature['properties']['winning_party'] = winner['party']
-                feature['properties']['winning_votes'] = winner['votes']
-                feature['properties']['turnout'] = f"{turnout_pct:.1f}"
-                feature['properties']['party_breakdown'] = json.dumps(breakdown)
+                # INJECT INTO GEOJSON
+            feature['properties']['winning_party'] = winner['party']
+            feature['properties']['winning_votes'] = winner['votes']
+            feature['properties']['turnout'] = f"{turnout_pct:.1f}"
+            feature['properties']['party_breakdown'] = json.dumps(breakdown)
 
-        # Save the second file
-        output_path_kec = "../public/bandung_kecamatan_final.geojson" 
+    # SAVE THE RESULT
+    with open(output_path, 'w', encoding="utf-8") as f:
+        json.dump(geo_data, f)
 
-        with open(output_path_kec, 'w', encoding="utf-8") as f:
-            json.dump(geo_data_kec, f)
-        
+
+def main():
+    print("running..")
+    dpr_file_pattern = os.path.join(RAW_DPR_DATA_PATH, '*.xlsx')
+    dprd_prov_file_pattern = os.path.join(RAW_DPRD_PROV_DATA_PATH, '*.xlsx')
+    dprd_kota_file_pattern = os.path.join(RAW_DPRD_KOTA_DATA_PATH, '*.xlsx')
+
+    dpr_excel_files = glob.glob(dpr_file_pattern)
+    dprd_prov_excel_files = glob.glob(dprd_prov_file_pattern)
+    dprd_kota_excel_files = glob.glob(dprd_kota_file_pattern)
+    
+    dpr_df = format_excels_to_dataframe(dpr_excel_files)
+    dprd_prov_df = format_excels_to_dataframe(dprd_prov_excel_files)
+    dprd_kota_df = format_excels_to_dataframe(dprd_kota_excel_files)
+
+
+    # Processing dpr-ri
+    export_to_geojson("geojson/3273-kota-bandung-level-kelurahan.json", "../public/bandung_kelurahan_final_dpr.geojson", "kelurahan", dpr_df)
+    export_to_geojson("geojson/3273-kota-bandung-level-kecamatan.json", "../public/bandung_kecamatan_final_dpr.geojson", "kecamatan", dpr_df)
+    
+    # Processing dprd-prov
+    export_to_geojson("geojson/3273-kota-bandung-level-kelurahan.json", "../public/bandung_kelurahan_final_dprd_prov.geojson", "kelurahan", dprd_prov_df)
+    export_to_geojson("geojson/3273-kota-bandung-level-kecamatan.json", "../public/bandung_kecamatan_final_dprd_prov.geojson", "kecamatan", dprd_prov_df)
+    
+    # Processing dprd-kota
+    export_to_geojson("geojson/3273-kota-bandung-level-kelurahan.json", "../public/bandung_kelurahan_final_dprd_kota.geojson", "kelurahan", dprd_kota_df)
+    export_to_geojson("geojson/3273-kota-bandung-level-kecamatan.json", "../public/bandung_kecamatan_final_dprd_kota.geojson", "kecamatan", dprd_kota_df)
     
 
 if __name__ == "__main__":

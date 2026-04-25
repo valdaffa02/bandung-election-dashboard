@@ -75,6 +75,8 @@ export default function Home() {
   // STATE: Tracks which level are currently active
   const [mapLevel, setMapLevel] = useState<'kecamatan' | 'kelurahan'>('kecamatan');
 
+  const [electionType, setElectionType] = useState<'dpr_ri' | 'dprd_prov' | 'dprd_kota'>('dpr_ri');
+
   // STATE: This remembers what the mouse is touching right now
   const [hoverInfo, setHoverInfo] = useState<{
     longitude: number;
@@ -88,15 +90,13 @@ export default function Home() {
   // NEW STATE: Tracks the currently clicked district for the sidebar
   const [selectedDistrict, setSelectedDistrict] = useState<any | null>(null);
 
-  // DYNAMIC CONFIGURATION based on the current toggle state
-  const isKelurahan = mapLevel === 'kelurahan';
+  // Dynamically point to the right file in the public folder based on both toggles
+  const getGeoJsonUrl = () => {
+    return `/bandung_${mapLevel}_final_${electionType}.geojson`;
+  };
 
-  // Swap source URL based on the toggle
-  const geoJsonUrl = isKelurahan
-  ? "/bandung_kelurahan_final.geojson" 
-  : "/bandung_kecamatan_final.geojson";
-  // Swap the target property based on the toggle
-  const targetProperty = isKelurahan ? 'nama_kelurahan' : 'nama_kecamatan';
+  const geoJsonUrl = getGeoJsonUrl();
+  const targetProperty = mapLevel === 'kelurahan' ? 'nama_kelurahan' : 'nama_kecamatan';
 
 
   // FUNCTION: The Raycaster. Fires every time the mouse moves over the map.
@@ -145,8 +145,25 @@ export default function Home() {
       
       {/* Top Left Menu */}
       <div className="absolute top-4 left-4 z-10 rounded-xl bg-white p-5 shadow-lg text-black w-80">
-        <h1 className="text-xl font-extrabold mb-1">Pemilu DPR RI Kota Bandung 2024</h1>
-        <p className="text-sm text-gray-500 mb-4">Interactive Granularity</p>
+        <h1 className="text-xl font-extrabold mb-1">Bandung Election Data</h1>
+        <p className="text-sm text-gray-500 mb-4">Legislative Results 2019</p>
+        
+        {/* NEW: Election Type Toggle */}
+        <div className="flex bg-gray-100 p-1 rounded-lg mb-3">
+          {(['dpr_ri', 'dprd_prov', 'dprd_kota'] as const).map((type) => (
+            <button
+              key={type}
+              className={`flex-1 py-1.5 text-xs font-bold rounded-md transition-all uppercase ${
+                electionType === type ? 'bg-white shadow text-blue-600' : 'text-gray-500 hover:text-black'
+              }`}
+              onClick={() => { setElectionType(type); setHoverInfo(null); setSelectedDistrict(null); }}
+            >
+              {type.replace('_', ' ')}
+            </button>
+          ))}
+        </div>
+
+        {/* EXISTING: Geographic Level Toggle */}
         <div className="flex bg-gray-100 p-1 rounded-lg">
           <button
             className={`flex-1 py-2 text-sm font-bold rounded-md transition-all ${
