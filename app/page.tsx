@@ -77,6 +77,8 @@ export default function Home() {
 
   const [electionType, setElectionType] = useState<'dpr_ri' | 'dprd_prov' | 'dprd_kota'>('dpr_ri');
 
+  const [year, setYear] = useState<'2019' | '2024'>('2024');
+
   // STATE: This remembers what the mouse is touching right now
   const [hoverInfo, setHoverInfo] = useState<{
     longitude: number;
@@ -92,7 +94,7 @@ export default function Home() {
 
   // Dynamically point to the right file in the public folder based on both toggles
   const getGeoJsonUrl = () => {
-    return `/bandung_${mapLevel}_final_${electionType}.geojson`;
+    return `/bandung_${mapLevel}_final_${electionType}_${year}.geojson`;
   };
 
   const geoJsonUrl = getGeoJsonUrl();
@@ -146,9 +148,24 @@ export default function Home() {
       {/* Top Left Menu */}
       <div className="absolute top-4 left-4 z-10 rounded-xl bg-white p-5 shadow-lg text-black w-80">
         <h1 className="text-xl font-extrabold mb-1">Bandung Election Data</h1>
-        <p className="text-sm text-gray-500 mb-4">Legislative Results 2019</p>
+        <p className="text-sm text-gray-500 mb-4">Historical Legislative Results</p>
         
-        {/* NEW: Election Type Toggle */}
+        {/* NEW: Time Travel Toggle */}
+        <div className="flex bg-gray-100 p-1 rounded-lg mb-3">
+          {(['2019', '2024'] as const).map((y) => (
+            <button
+              key={y}
+              className={`flex-1 py-1.5 text-sm font-bold rounded-md transition-all ${
+                year === y ? 'bg-white shadow text-indigo-600' : 'text-gray-500 hover:text-black'
+              }`}
+              onClick={() => { setYear(y); setHoverInfo(null); setSelectedDistrict(null); }}
+            >
+              {y}
+            </button>
+          ))}
+        </div>
+
+        {/* UPDATED: Election Type Toggle (Now using dpr_ri) */}
         <div className="flex bg-gray-100 p-1 rounded-lg mb-3">
           {(['dpr_ri', 'dprd_prov', 'dprd_kota'] as const).map((type) => (
             <button

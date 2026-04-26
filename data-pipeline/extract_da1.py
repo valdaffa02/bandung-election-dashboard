@@ -9,6 +9,8 @@ RAW_DPR_DATA_PATH = "raw_data/dpr"
 RAW_DPRD_KOTA_DATA_PATH = "raw_data/dprd_kota"
 RAW_DPRD_PROV_DATA_PATH = "raw_data/dprd_prov"
 
+COMPILED_DATA_PATH = "compiled_data"
+
 DEBUG = False
 
 def load_excel_sheet(file_path):
@@ -134,7 +136,7 @@ def extract_vote_by_party(sheet):
             # ---------------------------------------------------------
             # NEW: Find Total Valid Votes (Suara Sah)
             # ---------------------------------------------------------
-            elif "JUMLAH SELURUH SUARA SAH (IV.1.B" in cell_str and not suara_sah_values:
+            elif "JUMLAH SELURUH SUARA SAH" in cell_str and not suara_sah_values:
                 temp_suara_sah = []
                 
                 # Extract the numbers to the right
@@ -427,7 +429,7 @@ def format_to_dataframe(kelurahan, dpt_values, suara_sah_values, suara, pdip_can
     return df
 
 
-def format_excels_to_dataframe(excels_data):
+def compile_data(excels_data, file_name):
     all_dfs = []
     
     if excels_data:
@@ -443,21 +445,31 @@ def format_excels_to_dataframe(excels_data):
                 all_dfs.append(df)
     
     if all_dfs:
-        return pd.concat(all_dfs, ignore_index=True)
+        master_df = pd.concat(all_dfs, ignore_index=True)
+        
+        
+        save_path = os.path.join(COMPILED_DATA_PATH, file_name)
+        master_df.to_excel(save_path, index=False)
         
 
 
 def normalize_name(name):
     """
-    Strips spaces, dashes, and converts to lowercase for bulletproof matching.
-    e.g., 'Astana Anyar' -> 'astanaanyar'
+    Strips spaces, dashes, converts to lowercase, and fixes Cisaranten.
     """
     if not isinstance(name, str):
         return ""
-    return name.lower().replace(" ", "").replace("-", "")
+    
+    clean = name.lower().replace(" ", "").replace("-", "")
+    
+    # Handle name ambiguity
+    if "cisaranteun" in clean:
+        clean = clean.replace("cisaranteun", "cisaranten")
+        
+    return clean
 
 
-def export_to_geojson(raw_geojson_path, output_path, data_level, dataframe):
+def export_to_geojson(raw_geojson_path, output_path, data_level, year, dataframe):
     party_aliases = {
             'Partai Kebangkitan Bangsa': 'PKB',
             'Partai Gerakan Indonesia Raya': 'Gerindra',
@@ -478,7 +490,10 @@ def export_to_geojson(raw_geojson_path, output_path, data_level, dataframe):
             # (Add any others you want to show up nicely in the UI)
         }
     
-    party_columns = dataframe.columns[4:20]
+    if year == "2019":
+        party_columns = dataframe.columns[4:20]
+    elif year == "2024":
+        party_columns = dataframe.columns[4:22]
     
     if data_level == "kecamatan":
         # We only want to sum the numbers, not the string columns like 'KELURAHAN'
@@ -552,22 +567,40 @@ def main():
     dprd_prov_excel_files = glob.glob(dprd_prov_file_pattern)
     dprd_kota_excel_files = glob.glob(dprd_kota_file_pattern)
     
-    dpr_df = format_excels_to_dataframe(dpr_excel_files)
-    dprd_prov_df = format_excels_to_dataframe(dprd_prov_excel_files)
-    dprd_kota_df = format_excels_to_dataframe(dprd_kota_excel_files)
+    compile_data(dpr_excel_files, "kompilasi_pemilu_dpr_ri_2019_kota_bandung.xlsx")
+    compile_data(dprd_prov_excel_files, "kompilasi_pemilu_dprd_prov_2019_kota_bandung.xlsx")
+    compile_data(dprd_kota_excel_files, "kompilasi_pemilu_dprd_kota_2019_kota_bandung.xlsx")
 
+    dpr_df = pd.read_excel(os.path.join(COMPILED_DATA_PATH, "kompilasi_pemilu_dpr_ri_2019_kota_bandung.xlsx"))
+    dprd_prov_df = pd.read_excel(os.path.join(COMPILED_DATA_PATH, "kompilasi_pemilu_dprd_prov_2019_kota_bandung.xlsx"))
+    dprd_kota_df = pd.read_excel(os.path.join(COMPILED_DATA_PATH, "kompilasi_pemilu_dprd_kota_2019_kota_bandung.xlsx"))
 
+    # 2019 Data
     # Processing dpr-ri
-    export_to_geojson("geojson/3273-kota-bandung-level-kelurahan.json", "../public/bandung_kelurahan_final_dpr.geojson", "kelurahan", dpr_df)
-    export_to_geojson("geojson/3273-kota-bandung-level-kecamatan.json", "../public/bandung_kecamatan_final_dpr.geojson", "kecamatan", dpr_df)
-    
+    export_to_geojson("geojson/3273-kota-bandung-level-kelurahan.json", "../public/bandung_kelurahan_final_dpr_ri_2019.geojson", "kelurahan", "2019", dpr_df)
+    export_to_geojson("geojson/3273-kota-bandung-level-kecamatan.json", "../public/bandung_kecamatan_final_dpr_ri_2019.geojson", "kecamatan", "2019", dpr_df)
     # Processing dprd-prov
-    export_to_geojson("geojson/3273-kota-bandung-level-kelurahan.json", "../public/bandung_kelurahan_final_dprd_prov.geojson", "kelurahan", dprd_prov_df)
-    export_to_geojson("geojson/3273-kota-bandung-level-kecamatan.json", "../public/bandung_kecamatan_final_dprd_prov.geojson", "kecamatan", dprd_prov_df)
-    
+    export_to_geojson("geojson/3273-kota-bandung-level-kelurahan.json", "../public/bandung_kelurahan_final_dprd_prov_2019.geojson", "kelurahan", "2019", dprd_prov_df)
+    export_to_geojson("geojson/3273-kota-bandung-level-kecamatan.json", "../public/bandung_kecamatan_final_dprd_prov_2019.geojson", "kecamatan", "2019", dprd_prov_df)
     # Processing dprd-kota
-    export_to_geojson("geojson/3273-kota-bandung-level-kelurahan.json", "../public/bandung_kelurahan_final_dprd_kota.geojson", "kelurahan", dprd_kota_df)
-    export_to_geojson("geojson/3273-kota-bandung-level-kecamatan.json", "../public/bandung_kecamatan_final_dprd_kota.geojson", "kecamatan", dprd_kota_df)
+    export_to_geojson("geojson/3273-kota-bandung-level-kelurahan.json", "../public/bandung_kelurahan_final_dprd_kota_2019.geojson", "kelurahan", "2019", dprd_kota_df)
+    export_to_geojson("geojson/3273-kota-bandung-level-kecamatan.json", "../public/bandung_kecamatan_final_dprd_kota_2019.geojson", "kecamatan", "2019", dprd_kota_df)
+    
+    
+    dpr_df = pd.read_excel(os.path.join(COMPILED_DATA_PATH, "kompilasi_pemilu_dpr_ri_2024_kota_bandung.xlsx"))
+    dprd_prov_df = pd.read_excel(os.path.join(COMPILED_DATA_PATH, "kompilasi_pemilu_dprd_prov_2024_kota_bandung.xlsx"))
+    dprd_kota_df = pd.read_excel(os.path.join(COMPILED_DATA_PATH, "kompilasi_pemilu_dprd_kota_2024_kota_bandung.xlsx"))
+    
+    #2024 Data
+    # Processing dpr-ri
+    export_to_geojson("geojson/3273-kota-bandung-level-kelurahan.json", "../public/bandung_kelurahan_final_dpr_ri_2024.geojson", "kelurahan", "2024", dpr_df)
+    export_to_geojson("geojson/3273-kota-bandung-level-kecamatan.json", "../public/bandung_kecamatan_final_dpr_ri_2024.geojson", "kecamatan", "2024", dpr_df)
+    # Processing dprd-prov
+    export_to_geojson("geojson/3273-kota-bandung-level-kelurahan.json", "../public/bandung_kelurahan_final_dprd_prov_2024.geojson", "kelurahan", "2024", dprd_prov_df)
+    export_to_geojson("geojson/3273-kota-bandung-level-kecamatan.json", "../public/bandung_kecamatan_final_dprd_prov_2024.geojson", "kecamatan", "2024", dprd_prov_df)
+    # Processing dprd-kota
+    export_to_geojson("geojson/3273-kota-bandung-level-kelurahan.json", "../public/bandung_kelurahan_final_dprd_kota_2024.geojson", "kelurahan", "2024", dprd_kota_df)
+    export_to_geojson("geojson/3273-kota-bandung-level-kecamatan.json", "../public/bandung_kecamatan_final_dprd_kota_2024.geojson", "kecamatan", "2024", dprd_kota_df)
     
 
 if __name__ == "__main__":
